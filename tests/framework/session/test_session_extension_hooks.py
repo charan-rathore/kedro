@@ -577,26 +577,28 @@ def hook_manager():
 class TestAsyncNodeDatasetHooks:
     @pytest.mark.usefixtures("mock_settings")
     def test_after_dataset_load_hook_async(
-        self, memory_catalog, mock_session, sample_node, logs_listener
+        self, memory_catalog, mock_session, sample_node, caplog
     ):
-        # load mock context to instantiate Hooks
         mock_session.load_context()
 
-        # run the node asynchronously with an instance of `LogCatalog`
         task = Task(
             node=sample_node,
             catalog=memory_catalog,
             hook_manager=mock_session._hook_manager,
             is_async=True,
         )
-        task.execute()
+        caplog.clear()
+        # This task uses threads, so hook records can be captured in-process.
+        with caplog.at_level(logging.INFO, logger=logger.name):
+            task.execute()
 
-        hooks_log_messages = [r.message for r in logs_listener.logs]
-
-        # check the logs are in the correct order
-        assert str(
-            ["Before dataset loaded", "Catalog load", "After dataset loaded"]
-        ).strip("[]") in str(hooks_log_messages).strip("[]")
+        expected = ["Before dataset loaded", "Catalog load", "After dataset loaded"]
+        messages = [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == logger.name and record.getMessage() in expected
+        ]
+        assert messages == expected
 
     def test_after_dataset_load_hook_async_multiple_outputs(
         self,
